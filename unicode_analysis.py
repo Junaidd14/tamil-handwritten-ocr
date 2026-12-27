@@ -7,9 +7,7 @@ import unicodedata
 # PATH
 # ============================================================
 
-LABEL_FILE = Path(
-    r"C:\Tamil_OCR\dataset\train\tamil\train.txt"
-)
+LABEL_FILE = Path(__file__).resolve().parents[1] / "dataset" / "train" / "tamil" / "train.txt"
 
 
 # ============================================================
@@ -123,17 +121,11 @@ def main():
     print("UNICODE NORMALIZATION")
     print("=" * 80)
 
-    raw_text = "\n".join(texts)
+    raw_text = "".join(texts)
 
-    nfc_text = unicodedata.normalize(
-        "NFC",
-        raw_text
-    )
+    nfc_text = "".join(unicodedata.normalize("NFC", t) for t in texts)
 
-    nfd_text = unicodedata.normalize(
-        "NFD",
-        raw_text
-    )
+    nfd_text = "".join(unicodedata.normalize("NFD", t) for t in texts)
 
     print(
         f"\nRaw length : {len(raw_text):,}"

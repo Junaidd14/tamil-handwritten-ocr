@@ -2,14 +2,27 @@ from pathlib import Path
 from PIL import Image
 import matplotlib.pyplot as plt
 import random
+import os
 import matplotlib.font_manager as fm
-FONT_PATH = r"C:\Windows\Fonts\Nirmala.ttc"
+def find_tamil_font():
+    custom = os.environ.get("TAMIL_FONT")
+    if custom:
+        if not Path(custom).is_file():
+            raise FileNotFoundError(custom)
+        return fm.FontProperties(fname=custom)
+    for candidate in (Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "Nirmala.ttc",
+                      Path("/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf")):
+        if candidate.is_file():
+            return fm.FontProperties(fname=str(candidate))
+    for font in fm.fontManager.ttflist:
+        if "tamil" in font.name.lower() or "nirmala" in font.name.lower():
+            return fm.FontProperties(fname=font.fname)
+    print("Warning: install Noto Sans Tamil or set TAMIL_FONT to a Tamil font file.")
+    return fm.FontProperties()
 
-tamil_font = fm.FontProperties(
-    fname=FONT_PATH
-)
+tamil_font = find_tamil_font()
 
-BASE = Path(r"C:\Tamil_OCR\dataset")
+BASE = Path(__file__).resolve().parents[1] / "dataset"
 
 IMAGE_DIR = BASE / "train" / "tamil" / "train"
 LABEL_FILE = BASE / "train" / "tamil" / "train.txt"
@@ -36,7 +49,7 @@ def load_labels():
             if len(parts) != 2:
                 continue
 
-            image_path = Path(parts[0]).name
+            image_path = Path(parts[0].replace("\\", "/")).name
             text = parts[1].strip()
 
             labels[image_path] = text
@@ -53,7 +66,7 @@ def main():
     # Select 12 random samples
     samples = random.sample(
         image_names,
-        12
+        min(12, len(image_names))
     )
 
     for image_name in samples:

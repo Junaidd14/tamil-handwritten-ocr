@@ -1,5 +1,8 @@
 import os
+from pathlib import Path
 import torch
+import argparse
+import json
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
@@ -11,7 +14,7 @@ from model import TamilOCRModel
 # TAMIL OCR - FULL TRAINING
 # ============================================================
 
-BASE_DIR = r"C:\Tamil_OCR"
+BASE_DIR = Path(__file__).resolve().parents[1]
 
 # ------------------------------------------------------------
 # DATASET PATHS
@@ -44,383 +47,396 @@ BATCH_SIZE = 4
 EPOCHS = 5
 LEARNING_RATE = 0.001
 
-NUM_CLASSES = 73
+NUM_CLASSES = None
 HIDDEN_SIZE = 128
 
 CHECKPOINT_DIR = os.path.join(BASE_DIR, "checkpoints")
 BEST_MODEL_PATH = os.path.join(CHECKPOINT_DIR, "best_model.pth")
 LAST_MODEL_PATH = os.path.join(CHECKPOINT_DIR, "last_model.pth")
 
-os.makedirs(CHECKPOINT_DIR, exist_ok=True)
+def main():
+    parser = argparse.ArgumentParser(description="Train Tamil OCR")
+    parser.add_argument("--epochs", type=int, default=5, help="Total epochs, including resumed epochs")
+    parser.add_argument("--checkpoint-dir", default=str(BASE_DIR / "checkpoints"), help="Use a separate directory for fresh experiments")
+    args = parser.parse_args()
+    EPOCHS = args.epochs
+    if EPOCHS < 1:
+        parser.error("--epochs must be positive")
+    CHECKPOINT_DIR = Path(args.checkpoint_dir)
+    BEST_MODEL_PATH = CHECKPOINT_DIR / "best_model.pth"
+    LAST_MODEL_PATH = CHECKPOINT_DIR / "last_model.pth"
+    CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
+    with open(BASE_DIR / "src" / "vocabulary.json", encoding="utf-8") as f:
+        vocabulary = json.load(f)
+    NUM_CLASSES = max(vocabulary["char_to_id"].values()) + 1
+    resume_checkpoint = None
+    if LAST_MODEL_PATH.exists():
+        resume_checkpoint = torch.load(LAST_MODEL_PATH, map_location="cpu", weights_only=True)
+        if resume_checkpoint.get("char_to_id", vocabulary["char_to_id"]) != vocabulary["char_to_id"]:
+            raise ValueError("Checkpoint vocabulary differs from the current vocabulary")
+        NUM_CLASSES = resume_checkpoint["model_state"]["classifier.weight"].shape[0]
+        if NUM_CLASSES < max(vocabulary["char_to_id"].values()) + 1:
+            raise ValueError("Checkpoint has fewer output classes than vocabulary")
+        if NUM_CLASSES != len(vocabulary["char_to_id"]):
+            print("Warning: resuming a legacy checkpoint with an unmapped output class.")
+    elif BEST_MODEL_PATH.exists():
+        raise FileExistsError("Best checkpoint exists but last checkpoint is missing. Use --checkpoint-dir for a fresh run.")
 
 
-# ------------------------------------------------------------
-# DEVICE
-# ------------------------------------------------------------
+    # ------------------------------------------------------------
+    # DEVICE
+    # ------------------------------------------------------------
 
-device = torch.device(
-    "cuda" if torch.cuda.is_available() else "cpu"
-)
+    device = torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
 
-print("=" * 70)
-print("TAMIL OCR FULL TRAINING")
-print("=" * 70)
-
-print(f"\nDevice       : {device}")
-print(f"Batch size   : {BATCH_SIZE}")
-print(f"Epochs       : {EPOCHS}")
-print(f"Learning rate: {LEARNING_RATE}")
-
-if device.type == "cpu":
-    print("\nCPU training mode enabled.")
-
-
-# ============================================================
-# DATASETS
-# ============================================================
-
-print("\n" + "=" * 70)
-print("LOADING DATASETS")
-print("=" * 70)
-
-train_dataset = TamilOCRDataset(
-    image_dir=TRAIN_IMAGE_DIR,
-    label_file=TRAIN_LABEL_FILE,
-    augment=True
-)
-
-val_dataset = TamilOCRDataset(
-    image_dir=VAL_IMAGE_DIR,
-    label_file=VAL_LABEL_FILE,
-    augment=False
-)
-
-print(f"\nTraining samples  : {len(train_dataset):,}")
-print(f"Validation samples: {len(val_dataset):,}")
-
-
-# ============================================================
-# DATA LOADERS
-# ============================================================
-
-train_loader = DataLoader(
-    train_dataset,
-    batch_size=BATCH_SIZE,
-    shuffle=True,
-    collate_fn=ocr_collate_fn,
-    num_workers=0
-)
-
-val_loader = DataLoader(
-    val_dataset,
-    batch_size=BATCH_SIZE,
-    shuffle=False,
-    collate_fn=ocr_collate_fn,
-    num_workers=0
-)
-
-print(f"Training batches  : {len(train_loader):,}")
-print(f"Validation batches: {len(val_loader):,}")
-
-
-# ============================================================
-# MODEL
-# ============================================================
-
-print("\n" + "=" * 70)
-print("CREATING MODEL")
-print("=" * 70)
-
-model = TamilOCRModel(
-    num_classes=NUM_CLASSES,
-    hidden_size=HIDDEN_SIZE
-)
-
-model = model.to(device)
-
-print(f"\nModel parameters: {sum(p.numel() for p in model.parameters()):,}")
-
-
-# ============================================================
-# CTC LOSS
-# ============================================================
-
-criterion = nn.CTCLoss(
-    blank=0,
-    zero_infinity=True
-)
-
-
-# ============================================================
-# OPTIMIZER
-# ============================================================
-
-optimizer = torch.optim.Adam(
-    model.parameters(),
-    lr=LEARNING_RATE
-)
-
-
-# ============================================================
-# RESUME FROM CHECKPOINT
-# ============================================================
-
-start_epoch = 0
-best_val_loss = float("inf")
-
-if os.path.exists(LAST_MODEL_PATH):
-
-    print("\n" + "=" * 70)
-    print("CHECKPOINT FOUND")
+    print("=" * 70)
+    print("TAMIL OCR FULL TRAINING")
     print("=" * 70)
 
-    try:
+    print(f"\nDevice       : {device}")
+    print(f"Batch size   : {BATCH_SIZE}")
+    print(f"Epochs       : {EPOCHS}")
+    print(f"Learning rate: {LEARNING_RATE}")
 
-        checkpoint = torch.load(
-            LAST_MODEL_PATH,
-            map_location=device
-        )
-
-        model.load_state_dict(checkpoint["model_state"])
-        optimizer.load_state_dict(checkpoint["optimizer_state"])
-
-        start_epoch = checkpoint["epoch"] + 1
-        best_val_loss = checkpoint["best_val_loss"]
-
-        print(f"Resuming from epoch {start_epoch}")
-        print(f"Best validation loss: {best_val_loss:.4f}")
-
-    except Exception as e:
-
-        print("\nCould not load checkpoint.")
-        print("Starting training from scratch.")
-        print(f"Reason: {e}")
+    if device.type == "cpu":
+        print("\nCPU training mode enabled.")
 
 
-# ============================================================
-# CTC LOSS FUNCTION
-# ============================================================
+    # ============================================================
+    # DATASETS
+    # ============================================================
 
-def calculate_ctc_loss(images, labels, label_lengths, image_widths):
+    print("\n" + "=" * 70)
+    print("LOADING DATASETS")
+    print("=" * 70)
 
-    outputs = model(images)
-
-    # Model output:
-    # [batch, time, classes]
-    #
-    # CTC expects:
-    # [time, batch, classes]
-    outputs = outputs.log_softmax(2)
-
-    outputs = outputs.permute(1, 0, 2)
-
-    # Use the ORIGINAL width of each image.
-    # CNN reduces width by a factor of 4.
-
-    input_lengths = (
-        image_widths // 4
-    ).to(device)
-
-    # Make sure lengths never exceed actual output time
-
-    input_lengths = torch.clamp(
-        input_lengths,
-        max=outputs.size(0)
+    train_dataset = TamilOCRDataset(
+        image_dir=TRAIN_IMAGE_DIR,
+        label_file=TRAIN_LABEL_FILE,
+        augment=True
     )
 
-    loss = criterion(
-        outputs,
-        labels,
-        input_lengths,
-        label_lengths
+    val_dataset = TamilOCRDataset(
+        image_dir=VAL_IMAGE_DIR,
+        label_file=VAL_LABEL_FILE,
+        augment=False
     )
 
-    return loss
+    print(f"\nTraining samples  : {len(train_dataset):,}")
+    print(f"Validation samples: {len(val_dataset):,}")
 
 
-# ============================================================
-# TRAINING LOOP
-# ============================================================
+    # ============================================================
+    # DATA LOADERS
+    # ============================================================
 
-print("\n" + "=" * 70)
-print("STARTING TRAINING")
-print("=" * 70)
-
-for epoch in range(start_epoch, EPOCHS):
-
-    model.train()
-
-    train_loss = 0.0
-
-    print(
-        f"\nEpoch {epoch + 1}/{EPOCHS}"
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=BATCH_SIZE,
+        shuffle=True,
+        collate_fn=ocr_collate_fn,
+        num_workers=0
     )
 
-    print("-" * 70)
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=BATCH_SIZE,
+        shuffle=False,
+        collate_fn=ocr_collate_fn,
+        num_workers=0
+    )
 
-    for batch_index, batch in enumerate(train_loader):
+    print(f"Training batches  : {len(train_loader):,}")
+    print(f"Validation batches: {len(val_loader):,}")
 
-        images = batch["images"].to(device)
 
-        labels = batch["labels"].to(device)
+    # ============================================================
+    # MODEL
+    # ============================================================
 
-        label_lengths = batch["label_lengths"].to(device)
-        image_widths = batch["image_widths"].to(device)
+    print("\n" + "=" * 70)
+    print("CREATING MODEL")
+    print("=" * 70)
 
-        # ----------------------------------------------------
-        # Forward + Backpropagation
-        # ----------------------------------------------------
+    model = TamilOCRModel(
+        num_classes=NUM_CLASSES,
+        hidden_size=HIDDEN_SIZE
+    )
 
-        optimizer.zero_grad()
+    model = model.to(device)
 
-        loss = calculate_ctc_loss(
-        images,
-        labels,
-        label_lengths,
-        image_widths
+    print(f"\nModel parameters: {sum(p.numel() for p in model.parameters()):,}")
 
+
+    # ============================================================
+    # CTC LOSS
+    # ============================================================
+
+    criterion = nn.CTCLoss(
+        blank=0,
+        zero_infinity=True
+    )
+
+
+    # ============================================================
+    # OPTIMIZER
+    # ============================================================
+
+    optimizer = torch.optim.Adam(
+        model.parameters(),
+        lr=LEARNING_RATE
+    )
+
+
+    # ============================================================
+    # RESUME FROM CHECKPOINT
+    # ============================================================
+
+    start_epoch = 0
+    best_val_loss = float("inf")
+
+    if resume_checkpoint is not None:
+        model.load_state_dict(resume_checkpoint["model_state"])
+        optimizer.load_state_dict(resume_checkpoint["optimizer_state"])
+        start_epoch = resume_checkpoint["epoch"] + 1
+        best_val_loss = resume_checkpoint["best_val_loss"]
+        print(f"Resuming after epoch {start_epoch}; best validation loss: {best_val_loss:.4f}")
+        if start_epoch >= EPOCHS:
+            print("Requested total epochs already completed. Increase --epochs to continue.")
+            return
+
+
+    # ============================================================
+    # CTC LOSS FUNCTION
+    # ============================================================
+
+    def calculate_ctc_loss(images, labels, label_lengths, image_widths):
+
+        outputs = model(images)
+
+        # Model output:
+        # [batch, time, classes]
+        #
+        # CTC expects:
+        # [time, batch, classes]
+        outputs = outputs.log_softmax(2)
+
+        outputs = outputs.permute(1, 0, 2)
+
+        # Use the ORIGINAL width of each image.
+        # CNN reduces width by a factor of 4.
+
+        input_lengths = (
+            image_widths // 4
+        ).to(device)
+
+        # Make sure lengths never exceed actual output time
+
+        input_lengths = torch.clamp(
+            input_lengths,
+            max=outputs.size(0)
         )
 
-        loss.backward()
-
-        # Prevent exploding gradients
-        torch.nn.utils.clip_grad_norm_(
-            model.parameters(),
-            max_norm=5.0
+        loss = criterion(
+            outputs,
+            labels,
+            input_lengths,
+            label_lengths
         )
 
-        optimizer.step()
-
-        train_loss += loss.item()
-
-        # ----------------------------------------------------
-        # Progress
-        # ----------------------------------------------------
-
-        if batch_index % 100 == 0:
-
-            print(
-                f"Batch {batch_index + 1:5d}/{len(train_loader):5d} "
-                f"| Loss: {loss.item():.4f}"
-            )
-
-    average_train_loss = train_loss / len(train_loader)
+        return loss
 
 
-    # ========================================================
-    # VALIDATION
-    # ========================================================
+    # ============================================================
+    # TRAINING LOOP
+    # ============================================================
 
-    model.eval()
+    print("\n" + "=" * 70)
+    print("STARTING TRAINING")
+    print("=" * 70)
 
-    val_loss = 0.0
+    for epoch in range(start_epoch, EPOCHS):
 
-    with torch.no_grad():
+        model.train()
 
-        for batch in val_loader:
+        train_loss = 0.0
+
+        print(
+            f"\nEpoch {epoch + 1}/{EPOCHS}"
+        )
+
+        print("-" * 70)
+
+        for batch_index, batch in enumerate(train_loader):
 
             images = batch["images"].to(device)
 
             labels = batch["labels"].to(device)
 
             label_lengths = batch["label_lengths"].to(device)
-
             image_widths = batch["image_widths"].to(device)
 
+            # ----------------------------------------------------
+            # Forward + Backpropagation
+            # ----------------------------------------------------
+
+            optimizer.zero_grad()
+
             loss = calculate_ctc_loss(
-                images,
-                labels,
-                label_lengths,
-                image_widths
+            images,
+            labels,
+            label_lengths,
+            image_widths
+
             )
 
-            val_loss += loss.item()
+            loss.backward()
 
-    average_val_loss = val_loss / len(val_loader)
+            # Prevent exploding gradients
+            torch.nn.utils.clip_grad_norm_(
+                model.parameters(),
+                max_norm=5.0
+            )
+
+            optimizer.step()
+
+            train_loss += loss.item()
+
+            # ----------------------------------------------------
+            # Progress
+            # ----------------------------------------------------
+
+            if batch_index % 100 == 0:
+
+                print(
+                    f"Batch {batch_index + 1:5d}/{len(train_loader):5d} "
+                    f"| Loss: {loss.item():.4f}"
+                )
+
+        average_train_loss = train_loss / len(train_loader)
 
 
-    # ========================================================
-    # EPOCH RESULT
-    # ========================================================
+        # ========================================================
+        # VALIDATION
+        # ========================================================
 
-    print("\n" + "=" * 70)
+        model.eval()
 
-    print(
-        f"Epoch {epoch + 1} completed"
-    )
+        val_loss = 0.0
 
-    print(
-        f"Training loss  : {average_train_loss:.4f}"
-    )
+        with torch.no_grad():
 
-    print(
-        f"Validation loss : {average_val_loss:.4f}"
-    )
+            for batch in val_loader:
 
-    print("=" * 70)
+                images = batch["images"].to(device)
+
+                labels = batch["labels"].to(device)
+
+                label_lengths = batch["label_lengths"].to(device)
+
+                image_widths = batch["image_widths"].to(device)
+
+                loss = calculate_ctc_loss(
+                    images,
+                    labels,
+                    label_lengths,
+                    image_widths
+                )
+
+                val_loss += loss.item()
+
+        average_val_loss = val_loss / len(val_loader)
 
 
-    # ========================================================
-    # UPDATE BEST MODEL
-    # ========================================================
+        # ========================================================
+        # EPOCH RESULT
+        # ========================================================
 
-    if average_val_loss < best_val_loss:
+        print("\n" + "=" * 70)
 
-        best_val_loss = average_val_loss
+        print(
+            f"Epoch {epoch + 1} completed"
+        )
+
+        print(
+            f"Training loss  : {average_train_loss:.4f}"
+        )
+
+        print(
+            f"Validation loss : {average_val_loss:.4f}"
+        )
+
+        print("=" * 70)
+
+
+        # ========================================================
+        # UPDATE BEST MODEL
+        # ========================================================
+
+        if average_val_loss < best_val_loss:
+
+            best_val_loss = average_val_loss
+
+            torch.save(
+                {
+                    "model_state": model.state_dict(),
+                "char_to_id": vocabulary["char_to_id"],
+                    "val_loss": average_val_loss,
+                    "epoch": epoch
+                },
+                BEST_MODEL_PATH
+            )
+
+            print(
+                f"NEW BEST MODEL SAVED!"
+            )
+
+            print(
+                f"Best validation loss: {best_val_loss:.4f}"
+            )
+
+
+        # ========================================================
+        # SAVE LAST CHECKPOINT
+        # ========================================================
+
+        checkpoint = {
+            "epoch": epoch,
+            "model_state": model.state_dict(),
+            "char_to_id": vocabulary["char_to_id"],
+            "optimizer_state": optimizer.state_dict(),
+            "train_loss": average_train_loss,
+            "val_loss": average_val_loss,
+            "best_val_loss": best_val_loss
+        }
 
         torch.save(
-            {
-                "model_state": model.state_dict(),
-                "val_loss": average_val_loss,
-                "epoch": epoch
-            },
-            BEST_MODEL_PATH
+            checkpoint,
+            LAST_MODEL_PATH
         )
 
         print(
-            f"NEW BEST MODEL SAVED!"
-        )
-
-        print(
-            f"Best validation loss: {best_val_loss:.4f}"
+            f"Checkpoint saved: {LAST_MODEL_PATH}"
         )
 
 
-    # ========================================================
-    # SAVE LAST CHECKPOINT
-    # ========================================================
+    # ============================================================
+    # COMPLETE
+    # ============================================================
 
-    checkpoint = {
-        "epoch": epoch,
-        "model_state": model.state_dict(),
-        "optimizer_state": optimizer.state_dict(),
-        "train_loss": average_train_loss,
-        "val_loss": average_val_loss,
-        "best_val_loss": best_val_loss
-    }
+    print("\n" + "=" * 70)
+    print("TRAINING COMPLETED")
+    print("=" * 70)
 
-    torch.save(
-        checkpoint,
-        LAST_MODEL_PATH
-    )
+    print(f"\nBest model:")
+    print(BEST_MODEL_PATH)
 
-    print(
-        f"Checkpoint saved: {LAST_MODEL_PATH}"
-    )
+    print(f"\nLast checkpoint:")
+    print(LAST_MODEL_PATH)
 
+    print(f"\nBest validation loss: {best_val_loss:.4f}")
 
-# ============================================================
-# COMPLETE
-# ============================================================
-
-print("\n" + "=" * 70)
-print("TRAINING COMPLETED")
-print("=" * 70)
-
-print(f"\nBest model:")
-print(BEST_MODEL_PATH)
-
-print(f"\nLast checkpoint:")
-print(LAST_MODEL_PATH)
-
-print(f"\nBest validation loss: {best_val_loss:.4f}")
+if __name__ == "__main__":
+    main()

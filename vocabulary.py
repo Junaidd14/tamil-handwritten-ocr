@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import json
 import unicodedata
 
@@ -7,7 +8,7 @@ import unicodedata
 # TAMIL OCR VOCABULARY BUILDER
 # ============================================================
 
-BASE_DIR = r"C:\Tamil_OCR"
+BASE_DIR = Path(__file__).resolve().parents[1]
 
 LABEL_FILE = os.path.join(
     BASE_DIR,
@@ -103,6 +104,8 @@ def main():
     texts = read_labels()
 
     print(f"\nTotal labels: {len(texts):,}")
+    if not texts:
+        raise ValueError("No labels found")
 
     # --------------------------------------------------------
     # Build vocabulary
@@ -145,6 +148,11 @@ def main():
         "id_to_char": id_to_char
     }
 
+    if Path(OUTPUT_FILE).exists():
+        with open(OUTPUT_FILE, encoding="utf-8") as f:
+            existing = json.load(f)
+        if existing != vocabulary:
+            raise RuntimeError("Vocabulary differs from existing mapping. Back it up and use a new checkpoint directory before rebuilding.")
     with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
         json.dump(
             vocabulary,

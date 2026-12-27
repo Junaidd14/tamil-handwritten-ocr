@@ -108,7 +108,7 @@ class TamilOCRModel(nn.Module):
         # 128 * 2 = 256
         #
         # Output = 73 classes
-        # 72 Tamil characters + CTC blank
+        # Legacy checkpoint uses 73 logits; new training uses the vocabulary size.
         # ----------------------------------------------------
 
         self.classifier = nn.Linear(

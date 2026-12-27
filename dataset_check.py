@@ -3,7 +3,7 @@ from PIL import Image
 from collections import Counter
 
 
-BASE = Path(r"C:\Tamil_OCR\dataset")
+BASE = Path(__file__).resolve().parents[1] / "dataset"
 
 TRAIN_DIR = BASE / "train" / "tamil" / "train"
 TRAIN_TXT = BASE / "train" / "tamil" / "train.txt"
@@ -93,7 +93,7 @@ def analyze_labeled_dataset(name, image_dir, label_file):
 
     for image_path, text in labeled[:10]:
 
-        filename = Path(image_path).name
+        filename = Path(image_path.replace("\\", "/")).name
 
         print(
             f"{filename}  ->  {text}"
@@ -107,7 +107,7 @@ def analyze_labeled_dataset(name, image_dir, label_file):
 
     for image_path, text in labeled:
 
-        filename = Path(image_path).name
+        filename = Path(image_path.replace("\\", "/")).name
 
         if filename not in images:
 
@@ -189,31 +189,34 @@ def analyze_test_dataset(name, image_dir, label_file):
 # MAIN
 # ============================================================
 
-print("\nTAMIL OCR DATASET VERIFICATION")
-print("=" * 70)
+def main():
+    print("\nTAMIL OCR DATASET VERIFICATION")
+    print("=" * 70)
 
 
-analyze_labeled_dataset(
-    "TRAINING DATASET",
-    TRAIN_DIR,
-    TRAIN_TXT
-)
+    analyze_labeled_dataset(
+        "TRAINING DATASET",
+        TRAIN_DIR,
+        TRAIN_TXT
+    )
 
 
-analyze_labeled_dataset(
-    "VALIDATION DATASET",
-    VAL_DIR,
-    VAL_TXT
-)
+    analyze_labeled_dataset(
+        "VALIDATION DATASET",
+        VAL_DIR,
+        VAL_TXT
+    )
 
 
-analyze_test_dataset(
-    "TEST DATASET",
-    TEST_DIR,
-    TEST_TXT
-)
+    if TEST_DIR.is_dir() and TEST_TXT.is_file():
+        analyze_test_dataset("TEST DATASET", TEST_DIR, TEST_TXT)
+    else:
+        print("Optional test split not installed; skipping.")
 
 
-print("\n" + "=" * 70)
-print("DATASET CHECK COMPLETED")
-print("=" * 70)
+    print("\n" + "=" * 70)
+    print("DATASET CHECK COMPLETED")
+    print("=" * 70)
+
+if __name__ == "__main__":
+    main()

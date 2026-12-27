@@ -1,6 +1,8 @@
 import os
+from pathlib import Path
 import json
 import unicodedata
+import numpy as np
 
 import torch
 from torch.utils.data import Dataset
@@ -10,7 +12,7 @@ from PIL import Image, ImageEnhance, ImageFilter
 # TAMIL OCR DATASET
 # ============================================================
 
-BASE_DIR = r"C:\Tamil_OCR"
+BASE_DIR = Path(__file__).resolve().parents[1]
 
 VOCAB_FILE = os.path.join(
     BASE_DIR,
@@ -82,7 +84,7 @@ class TamilOCRDataset(Dataset):
                 # while using the actual image_dir.
                 # ------------------------------------------------
 
-                filename = os.path.basename(image_path)
+                filename = os.path.basename(image_path.replace("\\", "/"))
 
                 full_image_path = os.path.join(
                     image_dir,
@@ -115,7 +117,9 @@ class TamilOCRDataset(Dataset):
         print(f"Missing images  : {missing:,}")
 
         if missing > 0:
-            print("\nWARNING: Some images are missing.")
+            raise FileNotFoundError(f"{missing} labeled images are missing in {image_dir}")
+        if not self.samples:
+            raise ValueError(f"No labeled images found in {label_file}")
 
         print("=" * 70)
 
@@ -169,7 +173,8 @@ class TamilOCRDataset(Dataset):
         # Load image
         # ----------------------------------------------------
 
-        image = Image.open(image_path).convert("L")
+        with Image.open(image_path) as source:
+            image = source.convert("L")
 
         # ----------------------------------------------------
         # Data augmentation
@@ -232,6 +237,9 @@ class TamilOCRDataset(Dataset):
             )
         )
 
+        if new_width < 4:
+            raise ValueError(f"Image too narrow for CNN: {image_path}")
+
         image = image.resize(
             (new_width, new_height),
             Image.Resampling.LANCZOS
@@ -242,7 +250,7 @@ class TamilOCRDataset(Dataset):
         # ----------------------------------------------------
 
         image_tensor = torch.from_numpy(
-            __import__("numpy").array(image)
+            np.array(image)
         ).float()
 
         # 0-255 -> 0-1

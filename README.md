@@ -117,3 +117,12 @@ python src/confidence_analysis.py
 ## Project Status
 
 Working OCR prototype with ongoing reliability-aware research.
+## Application Screenshots
+
+### User Interface
+
+![Application Interface](screenshots/app_interface.png)
+
+### Recognition and Confidence Estimation
+
+![Prediction Result](screenshots/prediction_result.png)

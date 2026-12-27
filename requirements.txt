@@ -1,7 +1,4 @@
 torch
-torchvision
 numpy
-Pillow
-opencv-python
+Pillow>=9.1
 matplotlib
-tqdm

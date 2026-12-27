@@ -1,30 +1,14 @@
-# Dataset
-dataset/
-dataset_files.txt
-
-# Trained models
-checkpoints/
-*.pth
-*.pt
-
-# Python virtual environment
 venv/
 .venv/
-
-# Python cache
 __pycache__/
 *.pyc
-
-# Generated outputs
-outputs/
-
-# Environment variables
+dataset/
+checkpoints/
+checkpoints_*/
+src_backup/
+*.pth
+*.pt
 .env
-
-# IDE settings
 .vscode/
-.idea/
-
-# Temporary files
-*.log
-*.tmp
+.DS_Store
+results/confidence_results.csv
